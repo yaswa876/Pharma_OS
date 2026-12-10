@@ -1,0 +1,28 @@
+export const colors = {
+  primary: '#6C4DFF',
+  secondary: '#9B7BFF',
+  primaryLight: '#EFEBFF',
+  secondaryLight: '#F3EFFF',
+  background: '#F8F7FC',
+  card: '#FFFFFF',
+  textPrimary: '#17152B',
+  textSecondary: '#77748B',
+  textMuted: '#A09DB5',
+  border: '#E8E6F0',
+  borderLight: '#F0EEF8',
+  success: '#20B879',
+  successLight: '#E8F8F1',
+  warning: '#FFB547',
+  warningLight: '#FFF7EB',
+  error: '#F05268',
+  errorLight: '#FEECEF',
+  info: '#3B82F6',
+  infoLight: '#EFF6FF',
+  white: '#FFFFFF',
+  black: '#000000',
+  badgeBg: '#F1EEFD',
+  chartGradientStart: '#6C4DFF',
+  chartGradientEnd: '#9B7BFF',
+};
+
+export default colors;

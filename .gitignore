@@ -1,0 +1,25 @@
+# Dependencies & Virtual Environments
+node_modules/
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+
+# Databases & Runtime Storage
+*.db
+*.sqlite
+*.sqlite3
+backend/reports_storage/
+
+# Expo / Metro / Temporary Files
+.expo/
+.security-scan/
+*.bak
+*.log
+.DS_Store
+Thumbs.db

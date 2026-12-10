@@ -1,0 +1,137 @@
+name: Automated Backend Security Review
+
+on:
+  push:
+    branches: [ main, master, develop ]
+  pull_request:
+    branches: [ main, master, develop ]
+  workflow_dispatch:
+    inputs:
+      target_url:
+        description: "Optional running API base URL for non-destructive posture checks (e.g., https://staging.example.com)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  security-assessment:
+    name: Backend Discovery, SAST, Dependency & Posture Review
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install report generator & Python security tools
+        run: |
+          python -m pip install --upgrade pip
+          pip install openpyxl semgrep pip-audit bandit
+
+      - name: 1. Detect backend technology stack & discover API endpoints
+        run: |
+          mkdir -p .security-scan
+          python scripts/security/detect_stack.py --root . --output .security-scan/stack.json
+          python scripts/security/discover_endpoints.py --root . --output .security-scan/endpoints.json
+          cat .security-scan/stack.json
+
+      - name: 2. Run Semgrep SAST scan
+        continue-on-error: true
+        run: |
+          semgrep scan --config auto --json --output .security-scan/semgrep.json --exclude node_modules --exclude venv --exclude mobile .
+
+      - name: 3. Run Gitleaks secret scan
+        uses: gitleaks/gitleaks-action@v2
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          args: detect --source . --report-format json --report-path .security-scan/gitleaks.json --exit-code 0
+
+      - name: 4. Run Trivy filesystem vulnerability & misconfig scan
+        uses: aquasecurity/trivy-action@0.28.0
+        continue-on-error: true
+        with:
+          scan-type: "fs"
+          scan-ref: "."
+          format: "json"
+          output: ".security-scan/trivy.json"
+          skip-dirs: "node_modules,venv,mobile"
+
+      - name: 5. Run stack-specific dependency audit (Python / Node / Java / Go)
+        continue-on-error: true
+        run: |
+          if [ -f backend/requirements.txt ]; then
+            pip-audit -r backend/requirements.txt --format json --output .security-scan/pip-audit.json || true
+          elif [ -f requirements.txt ]; then
+            pip-audit -r requirements.txt --format json --output .security-scan/pip-audit.json || true
+          fi
+          if [ -f package.json ] && [ ! -f backend/requirements.txt ]; then
+            npm audit --json > .security-scan/npm-audit.json || true
+          fi
+
+      - name: 6. Run non-destructive API security checks (when environment exists)
+        continue-on-error: true
+        env:
+          TARGET_URL: ${{ github.event.inputs.target_url || vars.API_BASE_URL || '' }}
+        run: |
+          if [ -n "$TARGET_URL" ]; then
+            echo "Running non-destructive read-only posture checks against $TARGET_URL"
+            python scripts/security/dast_check.py --url "$TARGET_URL" --output .security-scan/dast.json
+          elif [ -f backend/app/main.py ]; then
+            echo "No external URL provided; running in-process non-destructive FastAPI posture check"
+            pip install -r backend/requirements.txt httpx || true
+            python scripts/security/dast_check.py --in-process --root . --output .security-scan/dast.json || true
+          else
+            echo "No live API URL configured; skipping live posture checks."
+          fi
+
+      - name: 7. Generate Security Reports & Excel Workbooks (Fails only on Critical)
+        id: generate_reports
+        run: |
+          set +e
+          python scripts/security/generate_reports.py \
+            --root . \
+            --out-dir "Vulnerability Test Results" \
+            --semgrep .security-scan/semgrep.json \
+            --trivy .security-scan/trivy.json \
+            --gitleaks .security-scan/gitleaks.json \
+            --pip-audit .security-scan/pip-audit.json \
+            --dast .security-scan/dast.json \
+            --fail-on-critical
+          EXIT_CODE=$?
+          echo "exit_code=$EXIT_CODE" >> "$GITHUB_OUTPUT"
+          exit 0
+
+      - name: 8. Publish GitHub Actions Job Summary
+        if: always()
+        run: |
+          if [ -f "Vulnerability Test Results/executive-summary.md" ]; then
+            cat "Vulnerability Test Results/executive-summary.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: 9. Upload Security Assessment Reports as Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vulnerability-test-results
+          path: |
+            Vulnerability Test Results/
+            .security-scan/
+          retention-days: 30
+
+      - name: 10. Enforce Critical Vulnerability Quality Gate
+        if: steps.generate_reports.outputs.exit_code != '0'
+        run: |
+          echo "::error::Critical security vulnerabilities detected. Review 'Vulnerability Test Results/security-review.md'."
+          exit 1
+

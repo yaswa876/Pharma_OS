@@ -1,0 +1,41 @@
+{
+  "expo": {
+    "name": "PharmaOS",
+    "slug": "pharmaos",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "scheme": "pharmaos",
+    "splash": {
+      "backgroundColor": "#F8F7FC",
+      "resizeMode": "contain"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "ai.pharmaos.mobile"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#6C4DFF"
+      },
+      "package": "ai.pharmaos.mobile"
+    },
+    "web": {
+      "bundler": "metro"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-font",
+      "expo-secure-store",
+      "expo-status-bar"
+    ],
+    "experiments": {
+      "typedRoutes": false
+    },
+    "extra": {
+      "router": {
+        "origin": false
+      }
+    }
+  }
+}

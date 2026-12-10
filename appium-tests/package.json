@@ -1,0 +1,13 @@
+{
+  "name": "pharmaos-appium-tests",
+  "version": "1.0.0",
+  "description": "Appium / WebdriverIO Mobile E2E Test Suite (308 Test Cases) & Excel Reporter for PharmaOS React Native App",
+  "scripts": {
+    "test": "node tests/app-e2e-tests.js"
+  },
+  "dependencies": {
+    "exceljs": "^4.4.0",
+    "webdriverio": "^9.4.0"
+  }
+}
+
