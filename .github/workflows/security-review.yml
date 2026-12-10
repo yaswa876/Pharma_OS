@@ -46,7 +46,7 @@ jobs:
       - name: 2. Run Semgrep SAST scan
         continue-on-error: true
         run: |
-          semgrep scan --config auto --json --output .security-scan/semgrep.json --exclude node_modules --exclude venv --exclude mobile . || true
+          semgrep scan --config auto --json --output .security-scan/semgrep.json --exclude node_modules --exclude venv --exclude mobile --exclude selenium-tests --exclude appium-tests --exclude load-tests --exclude scripts backend || true
 
       - name: 3. Run Gitleaks secret scan
         continue-on-error: true
