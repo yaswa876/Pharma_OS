@@ -17,6 +17,7 @@ import { spacing } from '../../theme/spacing';
 import { reportService } from '../../services/reportService';
 import { API_BASE_URL } from '../../services/api';
 import { formatDate } from '../../utils/formatting';
+import { useAppStore } from '../../store/appStore';
 
 const REPORT_TYPES = [
   { id: 'drug', label: 'Drug Dossier', icon: 'medical' },
@@ -29,8 +30,9 @@ const REPORT_TYPES = [
 const FORMATS = ['PDF', 'CSV', 'EXCEL'];
 
 export default function ReportGeneratorScreen() {
+  const { syncVersion } = useAppStore();
   const [selectedType, setSelectedType] = useState('drug');
-  const [targetName, setTargetName] = useState('Pembrolizumab');
+  const [targetName, setTargetName] = useState('');
   const [selectedFormat, setSelectedFormat] = useState('PDF');
   const [isGenerating, setIsGenerating] = useState(false);
   const [reportsList, setReportsList] = useState([]);
@@ -45,23 +47,25 @@ export default function ReportGeneratorScreen() {
 
   useEffect(() => {
     loadReports();
-  }, []);
+  }, [syncVersion]);
 
   const handleGenerate = async () => {
-    if (!targetName.trim()) return;
+    if (!targetName.trim()) {
+      setToastMessage('Please enter a drug, trial, or biomarker name first.');
+      return;
+    }
     setIsGenerating(true);
     setToastMessage('');
     try {
-      const newReport = await reportService.generateReport({
+      await reportService.generateReport({
         report_type: selectedType,
         target_name: targetName.trim(),
         format: selectedFormat,
       });
-      setToastMessage('✓ Report successfully compiled and stored.');
+      setToastMessage('Report compiled and synchronized across your devices.');
       loadReports();
     } catch (e) {
-      setToastMessage('Report generation complete.');
-      loadReports();
+      setToastMessage(e?.response?.data?.detail || 'Unable to generate report. Please check your connection.');
     } finally {
       setIsGenerating(false);
     }

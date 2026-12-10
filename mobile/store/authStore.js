@@ -1,103 +1,226 @@
 import { create } from 'zustand';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { authService } from '../services/authService';
+import {
+  TOKEN_KEY,
+  REFRESH_TOKEN_KEY,
+  SESSION_ID_KEY,
+  USER_KEY,
+  secureGet,
+  secureSet,
+  secureDelete,
+  setUnauthorizedHandler,
+} from '../services/api';
+import { syncService } from '../services/syncService';
 
-const TOKEN_KEY = '@pharmaos_token';
-const USER_KEY = '@pharmaos_user';
+function extractApiError(err, fallback) {
+  const detail = err?.response?.data?.detail;
+  if (typeof detail === 'string') return detail;
+  if (Array.isArray(detail) && detail[0]?.msg) return detail[0].msg;
+  if (err?.message?.includes('Network') || err?.code === 'ERR_NETWORK') {
+    return 'Unable to reach the PharmaOS backend server. Check that the backend is running and EXPO_PUBLIC_API_URL is configured.';
+  }
+  return fallback;
+}
 
 export const useAuthStore = create((set, get) => ({
   user: null,
   token: null,
+  sessionId: null,
   isAuthenticated: false,
   isLoading: false,
   isInitializing: true,
   error: null,
+  pendingVerificationEmail: null,
+  activeSessionConflict: null, // { email, password, message, sessions: [] }
+
+  _persistSession: async (data) => {
+    const user = {
+      id: data.user_id,
+      name: data.name,
+      email: data.email,
+      role: data.role,
+      is_verified: data.is_verified !== false,
+    };
+    await secureSet(TOKEN_KEY, data.access_token);
+    if (data.refresh_token) {
+      await secureSet(REFRESH_TOKEN_KEY, data.refresh_token);
+    }
+    if (data.session_id != null) {
+      await secureSet(SESSION_ID_KEY, String(data.session_id));
+    }
+    await secureSet(USER_KEY, JSON.stringify(user));
+    syncService.connect(data.access_token);
+    set({
+      token: data.access_token,
+      sessionId: data.session_id || null,
+      user,
+      isAuthenticated: true,
+      isLoading: false,
+      error: null,
+      activeSessionConflict: null,
+      pendingVerificationEmail: null,
+    });
+  },
+
+  _clearLocalSession: async () => {
+    syncService.disconnect();
+    await secureDelete(TOKEN_KEY);
+    await secureDelete(REFRESH_TOKEN_KEY);
+    await secureDelete(SESSION_ID_KEY);
+    await secureDelete(USER_KEY);
+    set({
+      user: null,
+      token: null,
+      sessionId: null,
+      isAuthenticated: false,
+      isLoading: false,
+      activeSessionConflict: null,
+    });
+  },
 
   initSession: async () => {
+    setUnauthorizedHandler(() => {
+      get()._clearLocalSession();
+    });
+
     try {
-      const storedToken = await AsyncStorage.getItem(TOKEN_KEY);
-      const storedUser = await AsyncStorage.getItem(USER_KEY);
-      if (storedToken && storedUser) {
-        set({
-          token: storedToken,
-          user: JSON.parse(storedUser),
-          isAuthenticated: true,
-          isInitializing: false,
-        });
-      } else {
-        set({ isInitializing: false });
+      const storedToken = await secureGet(TOKEN_KEY);
+      const storedSessionId = await secureGet(SESSION_ID_KEY);
+      if (!storedToken) {
+        set({ isInitializing: false, isAuthenticated: false });
+        return;
       }
-    } catch (e) {
+
+      // Verify token & active server-side session against backend (never trust local storage alone)
+      const profile = await authService.getMe();
+      await secureSet(USER_KEY, JSON.stringify(profile));
+      syncService.connect(storedToken);
+      set({
+        token: storedToken,
+        sessionId: storedSessionId ? Number(storedSessionId) : null,
+        user: profile,
+        isAuthenticated: true,
+        isInitializing: false,
+      });
+    } catch (err) {
+      // Only clear session if backend explicitly rejected (401/403); if offline, show unauthenticated safely
+      await get()._clearLocalSession();
       set({ isInitializing: false });
     }
   },
 
-  login: async (email, password) => {
+  refreshProfile: async () => {
+    try {
+      const profile = await authService.getMe();
+      await secureSet(USER_KEY, JSON.stringify(profile));
+      set({ user: profile });
+    } catch (_) {}
+  },
+
+  updateProfile: async (payload) => {
     set({ isLoading: true, error: null });
     try {
-      const data = await authService.login(email, password);
-      const user = {
-        id: data.user_id,
-        name: data.name,
-        email: data.email,
-        role: data.role,
-      };
-      await AsyncStorage.setItem(TOKEN_KEY, data.access_token);
-      await AsyncStorage.setItem(USER_KEY, JSON.stringify(user));
-      set({
-        token: data.access_token,
-        user,
-        isAuthenticated: true,
-        isLoading: false,
-      });
-      return { success: true };
+      const updated = await authService.updateMe(payload);
+      await secureSet(USER_KEY, JSON.stringify(updated));
+      set({ user: updated, isLoading: false });
+      return { success: true, user: updated };
     } catch (err) {
-      // If network fails (e.g. Wi-Fi isolation / tunnel), allow seed researcher demo credentials
-      if (email.toLowerCase().trim() === 'researcher@pharmaos.ai' && password === 'password123') {
-        const demoUser = {
-          id: 1,
-          name: 'Dr. Elena Vance',
-          email: 'researcher@pharmaos.ai',
-          role: 'Clinical Researcher',
-        };
-        const demoToken = 'demo_researcher_token_' + Date.now();
-        await AsyncStorage.setItem(TOKEN_KEY, demoToken);
-        await AsyncStorage.setItem(USER_KEY, JSON.stringify(demoUser));
-        set({
-          token: demoToken,
-          user: demoUser,
-          isAuthenticated: true,
-          isLoading: false,
-        });
-        return { success: true };
-      }
-      const message = err.response?.data?.detail || (err.message?.includes('Network') ? 'Unable to reach backend server. Please verify your connection.' : 'Invalid email or password');
+      const message = extractApiError(err, 'Failed to update profile.');
       set({ error: message, isLoading: false });
       return { success: false, error: message };
     }
   },
 
+  login: async (email, password, options = {}) => {
+    set({ isLoading: true, error: null });
+    try {
+      const data = await authService.login(email.trim(), password, options);
+
+      if (data.requires_verification) {
+        set({
+          isLoading: false,
+          pendingVerificationEmail: data.email || email.trim(),
+          error: null,
+        });
+        return { success: false, requires_verification: true, message: data.message };
+      }
+
+      if (data.active_session_conflict) {
+        set({
+          isLoading: false,
+          activeSessionConflict: {
+            email: email.trim(),
+            password,
+            message: data.message || 'Your account is currently active on another device.',
+            sessions: data.active_sessions || [],
+          },
+        });
+        return { success: false, active_session_conflict: true, message: data.message };
+      }
+
+      if (!data.access_token) {
+        const msg = data.message || 'Authentication failed.';
+        set({ error: msg, isLoading: false });
+        return { success: false, error: msg };
+      }
+
+      await get()._persistSession(data);
+      return { success: true };
+    } catch (err) {
+      const message = extractApiError(err, 'Invalid email or password.');
+      set({ error: message, isLoading: false });
+      return { success: false, error: message };
+    }
+  },
+
+  confirmContinueOnThisDevice: async (terminateOthers = false) => {
+    const conflict = get().activeSessionConflict;
+    if (!conflict) return { success: false, error: 'No pending login conflict.' };
+    return get().login(conflict.email, conflict.password, {
+      force_login: true,
+      terminate_other_sessions: terminateOthers,
+    });
+  },
+
+  cancelSessionConflict: () => set({ activeSessionConflict: null, error: null }),
+
   register: async (userData) => {
     set({ isLoading: true, error: null });
     try {
       const data = await authService.register(userData);
-      const user = {
-        id: data.user_id,
-        name: data.name,
-        email: data.email,
-        role: data.role,
-      };
-      await AsyncStorage.setItem(TOKEN_KEY, data.access_token);
-      await AsyncStorage.setItem(USER_KEY, JSON.stringify(user));
-      set({
-        token: data.access_token,
-        user,
-        isAuthenticated: true,
-        isLoading: false,
-      });
+      if (data.requires_verification) {
+        set({
+          isLoading: false,
+          pendingVerificationEmail: data.email || userData.email.trim(),
+        });
+        return { success: true, requires_verification: true, message: data.message };
+      }
+      if (!data.access_token) {
+        const msg = data.message || 'Registration did not return a valid session.';
+        set({ error: msg, isLoading: false });
+        return { success: false, error: msg };
+      }
+      await get()._persistSession(data);
       return { success: true };
     } catch (err) {
-      const message = err.response?.data?.detail || 'Registration failed';
+      const message = extractApiError(err, 'Registration failed. Please check your details.');
+      set({ error: message, isLoading: false });
+      return { success: false, error: message };
+    }
+  },
+
+  verifyEmail: async (email, code) => {
+    set({ isLoading: true, error: null });
+    try {
+      const data = await authService.verifyEmail(email, code);
+      if (data.access_token) {
+        await get()._persistSession(data);
+        return { success: true };
+      }
+      set({ isLoading: false });
+      return { success: false, error: data.message || 'Verification failed.' };
+    } catch (err) {
+      const message = extractApiError(err, 'Invalid or expired verification code.');
       set({ error: message, isLoading: false });
       return { success: false, error: message };
     }
@@ -106,17 +229,9 @@ export const useAuthStore = create((set, get) => ({
   logout: async () => {
     try {
       await authService.logout().catch(() => {});
-      await AsyncStorage.removeItem(TOKEN_KEY);
-      await AsyncStorage.removeItem(USER_KEY);
-    } catch (e) {
-      // Continue cleanup
+    } finally {
+      await get()._clearLocalSession();
     }
-    set({
-      user: null,
-      token: null,
-      isAuthenticated: false,
-      error: null,
-    });
   },
 
   clearError: () => set({ error: null }),

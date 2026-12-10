@@ -1,9 +1,10 @@
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
 from app.database.connection import engine, SessionLocal
 from app.database.base import Base
+from app.database.migrations import ensure_schema_migrations
 from app.database.seed_data import seed_database
 
 # Routers
@@ -18,40 +19,58 @@ from app.routers import (
     assistant,
     reports,
     saved,
-    analytics
+    analytics,
+    search_history,
+    sync,
 )
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Startup: Ensure tables exist and seed baseline intelligence data
+    # Startup: preserve existing database, apply additive migrations & create any new tables
     try:
         Base.metadata.create_all(bind=engine)
-        db = SessionLocal()
-        seed_database(db)
-        db.close()
-        print("✓ PharmaOS Database initialized and seeded successfully.")
+        ensure_schema_migrations(engine)
+        if settings.ENABLE_DEV_SEED:
+            db = SessionLocal()
+            try:
+                seed_database(db)
+            finally:
+                db.close()
+        print("✓ PharmaOS Database ready (existing records preserved).")
     except Exception as e:
-        print(f"! Database initialization note: {e}")
+        print(f"! Database initialization error: {e}")
     yield
-    # Shutdown logic if any
+
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
     version=settings.VERSION,
-    description="Enterprise AI-Powered Drug Intelligence Platform for Pharmaceutical, Oncology & Clinical Research.",
+    description="Pharmaceutical, Oncology & Clinical Research Intelligence Platform.",
     lifespan=lifespan,
-    docs_url="/docs",
-    redoc_url="/redoc"
+    docs_url="/docs" if settings.ENVIRONMENT != "production" else None,
+    redoc_url="/redoc" if settings.ENVIRONMENT != "production" else None,
 )
 
-# CORS Configuration
+# CORS Configuration — supports Expo mobile & desktop web
+allow_origins = settings.cors_origins_list
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.cors_origins_list,
-    allow_credentials=True,
+    allow_origins=allow_origins,
+    allow_credentials=(allow_origins != ["*"]),
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    return response
+
 
 # Register All API Routers under /api
 app.include_router(auth.router, prefix=settings.API_V1_PREFIX)
@@ -65,6 +84,9 @@ app.include_router(assistant.router, prefix=settings.API_V1_PREFIX)
 app.include_router(reports.router, prefix=settings.API_V1_PREFIX)
 app.include_router(saved.router, prefix=settings.API_V1_PREFIX)
 app.include_router(analytics.router, prefix=settings.API_V1_PREFIX)
+app.include_router(search_history.router, prefix=settings.API_V1_PREFIX)
+app.include_router(sync.router, prefix=settings.API_V1_PREFIX)
+
 
 @app.get("/")
 def root():
@@ -72,7 +94,6 @@ def root():
         "platform": settings.PROJECT_NAME,
         "version": settings.VERSION,
         "status": "online",
-        "documentation": "/docs",
         "endpoints": {
             "auth": f"{settings.API_V1_PREFIX}/auth",
             "drugs": f"{settings.API_V1_PREFIX}/drugs",
@@ -85,9 +106,12 @@ def root():
             "reports": f"{settings.API_V1_PREFIX}/reports",
             "saved": f"{settings.API_V1_PREFIX}/saved",
             "analytics": f"{settings.API_V1_PREFIX}/analytics",
-        }
+            "search_history": f"{settings.API_V1_PREFIX}/search-history",
+            "sync_ws": f"{settings.API_V1_PREFIX}/sync/ws",
+        },
     }
+
 
 @app.get("/health")
 def health_check():
-    return {"status": "healthy", "service": "pharmaos-backend"}
+    return {"status": "healthy", "service": "pharmaos-backend", "version": settings.VERSION}

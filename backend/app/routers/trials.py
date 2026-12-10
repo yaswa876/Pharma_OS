@@ -9,7 +9,7 @@ from app.models.drug import Drug
 from app.models.saved_item import SavedItem
 from app.models.user import User
 from app.schemas.trial import TrialResponse, TrialCreate, TrialListResponse
-from app.core.security import get_current_user, get_optional_user
+from app.core.security import get_current_user
 from app.integrations.clinicaltrials import clinical_trials_client
 
 router = APIRouter(prefix="/trials", tags=["Clinical Trials"])

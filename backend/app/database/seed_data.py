@@ -7,19 +7,9 @@ from app.models.regulatory import RegulatoryRecord
 from app.core.security import get_password_hash
 
 def seed_database(db: Session):
-    # 1. Seed Demo Researcher User if not present
-    existing_user = db.query(User).filter(User.email == "researcher@pharmaos.ai").first()
-    if not existing_user:
-        demo_user = User(
-            name="Dr. Elena Vance",
-            email="researcher@pharmaos.ai",
-            password_hash=get_password_hash("password123"),
-            role="Clinical Researcher"
-        )
-        db.add(demo_user)
-        db.commit()
-
-    # 2. Seed Core Pharmaceutical Drugs
+    # Optional development reference dataset seeding (only runs when ENABLE_DEV_SEED=true).
+    # No hardcoded demo user credentials are created automatically.
+    # 1. Seed Core Pharmaceutical Drugs
     drugs_data = [
         {
             "name": "Pembrolizumab",

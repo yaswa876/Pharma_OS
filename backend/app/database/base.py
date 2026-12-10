@@ -9,6 +9,8 @@ from app.models.saved_item import SavedItem
 from app.models.report import Report
 from app.models.conversation import AIConversation, AIMessage
 from app.models.stratification import PatientCohort
+from app.models.session import UserSession
+from app.models.search_history import SearchHistory
 
 __all__ = [
     "Base",
@@ -22,4 +24,6 @@ __all__ = [
     "AIConversation",
     "AIMessage",
     "PatientCohort",
+    "UserSession",
+    "SearchHistory",
 ]

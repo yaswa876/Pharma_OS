@@ -16,11 +16,13 @@ import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
 import { savedService } from '../../services/savedService';
+import { useAppStore } from '../../store/appStore';
 
 const CATEGORIES = ['All', 'Drug', 'Trial', 'Biomarker', 'Regulatory'];
 
 export default function SavedItemsScreen() {
   const router = useRouter();
+  const { syncVersion } = useAppStore();
   const [savedItems, setSavedItems] = useState([]);
   const [activeCategory, setActiveCategory] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
@@ -41,7 +43,7 @@ export default function SavedItemsScreen() {
 
   useEffect(() => {
     fetchSaved();
-  }, [activeCategory]);
+  }, [activeCategory, syncVersion]);
 
   const handleRemove = async (item) => {
     try {

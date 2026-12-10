@@ -78,7 +78,7 @@ export default function AnalyticsScreen() {
       });
       setExportMessage('✓ Analytics dataset exported to Reports repository.');
     } catch (e) {
-      setExportMessage('Export created.');
+      setExportMessage('Unable to export analytics report right now.');
     } finally {
       setExporting(false);
       setTimeout(() => setExportMessage(''), 4000);
@@ -145,15 +145,15 @@ export default function AnalyticsScreen() {
         <View style={styles.kpiRow}>
           <MetricCard
             label="Total Drugs"
-            value={overview?.total_drugs ?? 12}
-            change="+12.5%"
+            value={overview?.total_drugs ?? 0}
+            change="Database"
             trend="up"
             icon="medical-outline"
           />
           <MetricCard
             label="Clinical Trials"
-            value={overview?.total_trials ?? 58}
-            change="+8.3%"
+            value={overview?.total_trials ?? 0}
+            change="Database"
             trend="up"
             icon="git-network-outline"
           />
@@ -162,15 +162,15 @@ export default function AnalyticsScreen() {
         <View style={[styles.kpiRow, { marginTop: spacing.sm }]}>
           <MetricCard
             label="Biomarkers"
-            value={overview?.total_biomarkers ?? 8}
-            change="+15.0%"
+            value={overview?.total_biomarkers ?? 0}
+            change="Database"
             trend="up"
             icon="finger-print-outline"
           />
           <MetricCard
-            label="FDA Approvals"
-            value={overview?.total_fda_approvals ?? 6}
-            change="+4.2%"
+            label="Regulatory Approvals"
+            value={overview?.total_fda_approvals ?? 0}
+            change="Database"
             trend="up"
             icon="shield-checkmark-outline"
           />

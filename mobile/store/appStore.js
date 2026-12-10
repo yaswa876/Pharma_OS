@@ -1,37 +1,42 @@
 import { create } from 'zustand';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-
-const SEARCH_HISTORY_KEY = '@pharmaos_search_history';
+import { searchHistoryService } from '../services/searchHistoryService';
 
 export const useAppStore = create((set, get) => ({
-  recentSearches: ['Pembrolizumab', 'KRAS G12C', 'Metformin', 'Lung Cancer', 'BRCA1'],
+  recentSearches: [],
   isQuickActionOpen: false,
+  syncVersion: 0,
+  lastSyncEvent: null,
+
+  bumpSync: (eventName) =>
+    set((state) => ({
+      syncVersion: state.syncVersion + 1,
+      lastSyncEvent: eventName || 'sync',
+    })),
 
   loadSearchHistory: async () => {
     try {
-      const data = await AsyncStorage.getItem(SEARCH_HISTORY_KEY);
-      if (data) {
-        set({ recentSearches: JSON.parse(data) });
-      }
-    } catch (e) {}
+      const rows = await searchHistoryService.getHistory();
+      set({ recentSearches: (rows || []).map((r) => r.query) });
+    } catch (_) {
+      // Keep current state when unauthenticated or offline
+    }
   },
 
-  addRecentSearch: async (term) => {
+  addRecentSearch: async (term, category = 'All') => {
     if (!term || !term.trim()) return;
     const clean = term.trim();
     const current = get().recentSearches.filter((item) => item.toLowerCase() !== clean.toLowerCase());
-    const updated = [clean, ...current].slice(0, 8);
-    set({ recentSearches: updated });
+    set({ recentSearches: [clean, ...current].slice(0, 15) });
     try {
-      await AsyncStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(updated));
-    } catch (e) {}
+      await searchHistoryService.addQuery(clean, category);
+    } catch (_) {}
   },
 
   clearRecentSearches: async () => {
     set({ recentSearches: [] });
     try {
-      await AsyncStorage.removeItem(SEARCH_HISTORY_KEY);
-    } catch (e) {}
+      await searchHistoryService.clearHistory();
+    } catch (_) {}
   },
 
   openQuickAction: () => set({ isQuickActionOpen: true }),

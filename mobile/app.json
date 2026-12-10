@@ -7,7 +7,7 @@
     "userInterfaceStyle": "light",
     "scheme": "pharmaos",
     "splash": {
-      "backgroundColor": "#F8F7FC",
+      "backgroundColor": "#F4F8F2",
       "resizeMode": "contain"
     },
     "ios": {
@@ -16,7 +16,7 @@
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#6C4DFF"
+        "backgroundColor": "#527A60"
       },
       "package": "ai.pharmaos.mobile"
     },

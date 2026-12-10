@@ -22,9 +22,11 @@ import { spacing } from '../../theme/spacing';
 import { analyticsService } from '../../services/analyticsService';
 import { drugService } from '../../services/drugService';
 import { savedService } from '../../services/savedService';
+import { useAppStore } from '../../store/appStore';
 
 export default function HomeDashboard() {
   const router = useRouter();
+  const { syncVersion } = useAppStore();
   const [refreshing, setRefreshing] = useState(false);
   const [loading, setLoading] = useState(true);
 
@@ -66,7 +68,7 @@ export default function HomeDashboard() {
 
   useEffect(() => {
     fetchData();
-  }, []);
+  }, [syncVersion]);
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -103,42 +105,42 @@ export default function HomeDashboard() {
       title: 'Drug Search',
       subtitle: 'Profiles & Indications',
       icon: 'medical',
-      color: '#6C4DFF',
+      color: '#527A60',
       route: '/drugs',
     },
     {
       title: 'AI Assistant',
       subtitle: 'Ask Drug Intelligence',
       icon: 'chatbubbles',
-      color: '#3B82F6',
+      color: '#4C7A89',
       route: '/assistant',
     },
     {
       title: 'Clinical Trials',
       subtitle: 'Global Phase I-IV Studies',
       icon: 'git-network',
-      color: '#20B879',
+      color: '#4F8A62',
       route: '/trials',
     },
     {
       title: 'Biomarkers',
       subtitle: 'Scoring & Variants',
       icon: 'finger-print',
-      color: '#F05268',
+      color: '#294B3A',
       route: '/biomarkers',
     },
     {
       title: 'Regulatory',
       subtitle: 'FDA, EMA & Timelines',
       icon: 'shield-checkmark',
-      color: '#FFB547',
+      color: '#B5893D',
       route: '/regulatory',
     },
     {
       title: 'Reports',
       subtitle: 'PDF, CSV, Excel Exports',
       icon: 'document-text',
-      color: '#9B7BFF',
+      color: '#527A60',
       route: '/reports',
     },
   ];
@@ -169,16 +171,16 @@ export default function HomeDashboard() {
         <View style={styles.kpiRow}>
           <MetricCard
             label="Total Drugs"
-            value={overview?.total_drugs ?? 12}
-            change="+12.5%"
+            value={overview?.total_drugs ?? 0}
+            change="Database"
             trend="up"
             icon="medical-outline"
             onPress={() => router.push('/drugs')}
           />
           <MetricCard
             label="Clinical Trials"
-            value={overview?.total_trials ?? 58}
-            change="+8.3%"
+            value={overview?.total_trials ?? 0}
+            change="Database"
             trend="up"
             icon="git-network-outline"
             onPress={() => router.push('/trials')}
@@ -188,16 +190,16 @@ export default function HomeDashboard() {
         <View style={[styles.kpiRow, { marginTop: spacing.sm }]}>
           <MetricCard
             label="Biomarkers"
-            value={overview?.total_biomarkers ?? 8}
-            change="+15.0%"
+            value={overview?.total_biomarkers ?? 0}
+            change="Database"
             trend="up"
             icon="finger-print-outline"
             onPress={() => router.push('/biomarkers')}
           />
           <MetricCard
-            label="FDA Approvals"
-            value={overview?.total_fda_approvals ?? 6}
-            change="+4.2%"
+            label="Regulatory Approvals"
+            value={overview?.total_fda_approvals ?? 0}
+            change="Database"
             trend="up"
             icon="shield-checkmark-outline"
             onPress={() => router.push('/regulatory')}

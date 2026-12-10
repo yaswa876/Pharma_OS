@@ -21,7 +21,7 @@ export const BottomNavigation = () => {
   };
 
   return (
-    <View style={styles.wrapper}>
+    <View style={styles.wrapper} pointerEvents="box-none">
       <View style={styles.bar}>
         {/* Tab 1: Home */}
         <TouchableOpacity

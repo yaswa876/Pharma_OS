@@ -9,7 +9,7 @@ from app.models.clinical_trial import ClinicalTrial
 from app.models.regulatory import RegulatoryRecord
 from app.models.user import User
 from app.schemas.drug import DrugResponse, DrugCreate, DrugUpdate, DrugListResponse
-from app.core.security import get_current_user, get_optional_user
+from app.core.security import get_current_user
 from app.integrations.openfda import openfda_client
 
 router = APIRouter(prefix="/drugs", tags=["Drug Intelligence"])
