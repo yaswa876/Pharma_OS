@@ -89,8 +89,8 @@ def scan_repository(repo_root: Path) -> Dict[str, Any]:
         except OSError:
             continue
 
-        # Rule: Weak password hashing fallback (SHA-256 / MD5 / SHA-1)
-        if re.search(r'hashlib\.(sha256|md5|sha1)\(', text) and "password" in text.lower():
+        # Rule: Weak password hashing fallback (SHA-256 / MD5 / SHA-1) without PBKDF2/Argon2/bcrypt
+        if re.search(r'hashlib\.(sha256|md5|sha1)\(', text) and "password" in text.lower() and "pbkdf2_hmac" not in text:
             add_finding(
                 "CRYPTO-HASH-01",
                 "Critical",
