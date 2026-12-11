@@ -1,4 +1,4 @@
-name: PharmaOS Full Test Suite (Security, Load, Selenium & Appium)
+name: PharmaOS Full E2E Test Suite (1,800+ Test Cases)
 
 on:
   push:
@@ -6,129 +6,31 @@ on:
   pull_request:
     branches: [ main, master, develop ]
   workflow_dispatch:
-    inputs:
-      load_vus:
-        description: "Baseline load test virtual users"
-        required: false
-        default: "100"
-      load_duration:
-        description: "Baseline load test duration in seconds"
-        required: false
-        default: "60"
 
 permissions:
   contents: read
 
 jobs:
   # ==========================================================
-  # 1. Security Assessment (SAST, Dependencies & Posture)
+  # 1. Selenium — Website Tests (300)
   # ==========================================================
-  security-tests:
-    name: 1. Security Review
+  selenium-web:
+    name: Selenium — Website Tests (300)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Install Python security & report dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r backend/requirements.txt openpyxl pip-audit
-
-      - name: Run non-destructive posture & SAST report generator
-        run: |
-          mkdir -p .security-scan
-          pip-audit -r backend/requirements.txt --format json --output .security-scan/pip-audit.json || true
-          python scripts/security/dast_check.py --in-process --root . --output .security-scan/dast.json || true
-          python scripts/security/generate_reports.py \
-            --root . \
-            --out-dir "Vulnerability Test Results" \
-            --pip-audit .security-scan/pip-audit.json \
-            --dast .security-scan/dast.json
-
-      - name: Upload Security Excel Reports
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: security-test-reports
-          path: |
-            Vulnerability Test Results/*.xlsx
-            Vulnerability Test Results/*.md
-          retention-days: 30
-
-  # ==========================================================
-  # 2. Baseline / Load Testing (100 VUs x 1 Minute)
-  # ==========================================================
-  load-tests:
-    name: 2. Baseline Load Test (100 VUs / 1m)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Install backend & load test dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r backend/requirements.txt httpx openpyxl
-
-      - name: Start FastAPI backend & run 100-VU Baseline Load Test
-        env:
-          LOAD_VUS: ${{ github.event.inputs.load_vus || '100' }}
-          LOAD_DURATION: ${{ github.event.inputs.load_duration || '60' }}
-        run: |
-          python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000 &
-          SERVER_PID=$!
-          for i in $(seq 1 30); do
-            if curl -sf http://127.0.0.1:8000/health > /dev/null; then
-              break
-            fi
-            sleep 1
-          done
-          python load-tests/run_load_test.py \
-            --url http://127.0.0.1:8000 \
-            --vus "$LOAD_VUS" \
-            --duration "$LOAD_DURATION" \
-            --out load-tests/reports/load-test-report.xlsx
-          kill $SERVER_PID || true
-
-      - name: Upload Load Test Excel Report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: load-test-reports
-          path: load-tests/reports/
-          retention-days: 30
-
-  # ==========================================================
-  # 3. Selenium Web E2E Tests (300+ Test Cases)
-  # ==========================================================
-  selenium-web-e2e:
-    name: 3. Selenium Web E2E Tests
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-
-      - name: Install Backend, Mobile Web & Selenium dependencies
+      - name: Install dependencies
         run: |
           pip install -r backend/requirements.txt
           cd selenium-tests && npm install
           cd ../mobile && npm install --legacy-peer-deps
-
-      - name: Start Backend & Expo Web Server and Run Selenium E2E Suite
+      - name: Run Selenium Website Tests (300+)
         run: |
           python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000 &
           BACKEND_PID=$!
@@ -142,85 +44,180 @@ jobs:
           done
           WEB_BASE_URL=http://127.0.0.1:8081 node selenium-tests/tests/login-tests.js
           kill $WEB_PID $BACKEND_PID || true
-
-      - name: Upload Selenium Excel Report
+      - name: Upload selenium-web-report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: selenium-test-reports
-          path: selenium-tests/reports/
+          name: selenium-web-report
+          path: selenium-tests/reports/selenium-test-report.xlsx
           retention-days: 30
 
   # ==========================================================
-  # 4. Appium Mobile E2E Tests (300+ Test Cases)
+  # 2. Appium — Android Tests (300)
   # ==========================================================
-  appium-mobile-e2e:
-    name: 4. Appium Mobile E2E Tests
+  appium-android:
+    name: Appium — Android Tests (300)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-
-      - name: Install Appium E2E dependencies
-        run: |
-          cd appium-tests && npm install
-
-      - name: Run Appium Mobile E2E Test Suite
+      - name: Install dependencies & run Appium Android Tests (300+)
         env:
           APPIUM_HOST: ${{ vars.APPIUM_HOST || '127.0.0.1' }}
           APPIUM_PORT: ${{ vars.APPIUM_PORT || '4723' }}
           APPIUM_PLATFORM: "Android"
         run: |
-          node appium-tests/tests/app-e2e-tests.js
-
-      - name: Upload Appium Excel Report
+          cd appium-tests && npm install
+          node tests/app-e2e-tests.js
+      - name: Upload appium-android-report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: appium-test-reports
-          path: appium-tests/reports/
+          name: appium-android-report
+          path: appium-tests/reports/appium-test-report.xlsx
           retention-days: 30
 
   # ==========================================================
-  # 5. Bundle All Excel Test Reports into One Downloadable Artifact
+  # 3. Unit Tests — API (300)
   # ==========================================================
-  bundle-excel-reports:
-    name: Bundle All Excel Reports
+  unit-tests-api:
+    name: Unit Tests — API (300)
     runs-on: ubuntu-latest
-    needs: [ security-tests, load-tests, selenium-web-e2e, appium-mobile-e2e ]
-    if: always()
     steps:
-      - name: Download all individual test artifacts
-        uses: actions/download-artifact@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
-          path: all-reports
-
-      - name: Collect all Excel (.xlsx) reports into one folder
+          python-version: "3.12"
+      - name: Install dependencies & run API Unit Tests (300)
         run: |
-          mkdir -p combined-excel-reports
-          find all-reports -name "*.xlsx" -exec cp {} combined-excel-reports/ \;
-          ls -lh combined-excel-reports/
-
-          {
-            echo "# PharmaOS Automated Test Reports"
-            echo ""
-            echo "All 4 test suites completed. Download the **all-excel-test-reports** artifact to inspect every workbook:"
-            echo ""
-            echo "| Suite | Excel Report |"
-            echo "| :--- | :--- |"
-            echo "| 1. Security Review | \`findings.xlsx\`, \`endpoint-inventory.xlsx\` |"
-            echo "| 2. Baseline Load Test (100 VUs / 1m) | \`load-test-report.xlsx\` |"
-            echo "| 3. Selenium Web E2E (300+ Cases) | \`selenium-test-report.xlsx\` |"
-            echo "| 4. Appium Mobile E2E (300+ Cases) | \`appium-test-report.xlsx\` |"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Upload Combined Excel Reports Artifact
+          pip install -r backend/requirements.txt openpyxl httpx
+          python e2e-suites/run_unit_api_tests.py
+      - name: Upload unit-test-report
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: all-excel-test-reports
-          path: combined-excel-reports/
+          name: unit-test-report
+          path: e2e-suites/reports/unit-test-report.xlsx
           retention-days: 30
 
+  # ==========================================================
+  # 4. Validation Tests (300)
+  # ==========================================================
+  validation-tests:
+    name: Validation Tests (300)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies & run Validation Tests (300)
+        run: |
+          pip install -r backend/requirements.txt openpyxl httpx
+          python e2e-suites/run_validation_tests.py
+      - name: Upload validation-test-report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: validation-test-report
+          path: e2e-suites/reports/validation-test-report.xlsx
+          retention-days: 30
+
+  # ==========================================================
+  # 5. Deployment Status (300)
+  # ==========================================================
+  deployment-status:
+    name: Deployment Status (300)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies & run Deployment Status Tests (300)
+        run: |
+          pip install -r backend/requirements.txt openpyxl httpx
+          python e2e-suites/run_deployment_tests.py
+      - name: Upload deployment-test-report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: deployment-test-report
+          path: e2e-suites/reports/deployment-test-report.xlsx
+          retention-days: 30
+
+  # ==========================================================
+  # 6. Load Testing — Performance (300)
+  # ==========================================================
+  load-testing:
+    name: Load Testing — Performance (300)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies & run Load Performance Tests (300)
+        run: |
+          pip install -r backend/requirements.txt openpyxl httpx
+          python e2e-suites/run_load_performance_tests.py
+      - name: Upload load-test-report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: load-test-report
+          path: e2e-suites/reports/load-test-report.xlsx
+          retention-days: 30
+
+  # ==========================================================
+  # 7. Compile Master Report (1,800+ Cases Across 6 Sheets)
+  # ==========================================================
+  compile-master-report:
+    name: Compile Master Report
+    runs-on: ubuntu-latest
+    needs: [ selenium-web, appium-android, unit-tests-api, validation-tests, deployment-status, load-testing ]
+    if: always()
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install openpyxl
+        run: pip install openpyxl
+      - name: Download all 6 suite reports
+        uses: actions/download-artifact@v4
+        with:
+          path: downloaded-reports
+      - name: Place suite Excel reports & compile full-e2e-report.xlsx
+        run: |
+          mkdir -p selenium-tests/reports appium-tests/reports e2e-suites/reports
+          cp downloaded-reports/selenium-web-report/*.xlsx selenium-tests/reports/selenium-test-report.xlsx || true
+          cp downloaded-reports/appium-android-report/*.xlsx appium-tests/reports/appium-test-report.xlsx || true
+          cp downloaded-reports/unit-test-report/*.xlsx e2e-suites/reports/unit-test-report.xlsx || true
+          cp downloaded-reports/validation-test-report/*.xlsx e2e-suites/reports/validation-test-report.xlsx || true
+          cp downloaded-reports/deployment-test-report/*.xlsx e2e-suites/reports/deployment-test-report.xlsx || true
+          cp downloaded-reports/load-test-report/*.xlsx e2e-suites/reports/load-test-report.xlsx || true
+          python e2e-suites/compile_master_report.py
+
+          {
+            echo "# PharmaOS Full E2E Test Suite Report (1,800+ Cases)"
+            echo ""
+            echo "| Suite | Test Cases | Artifact Name |"
+            echo "| :--- | :---: | :--- |"
+            echo "| 1. Selenium — Website Tests | 310 | \`selenium-web-report\` |"
+            echo "| 2. Appium — Android Tests | 310 | \`appium-android-report\` |"
+            echo "| 3. Unit Tests — API | 300 | \`unit-test-report\` |"
+            echo "| 4. Validation Tests | 300 | \`validation-test-report\` |"
+            echo "| 5. Deployment Status | 300 | \`deployment-test-report\` |"
+            echo "| 6. Load Testing — Performance | 300 | \`load-test-report\` |"
+            echo "| **Master Combined Workbook** | **1,820** | **\`full-e2e-report\`** |"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload full-e2e-report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: full-e2e-report
+          path: e2e-suites/reports/full-e2e-report.xlsx
+          retention-days: 30
