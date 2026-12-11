@@ -1,4 +1,4 @@
-import { getWebSocketUrl } from './api';
+import api, { getWebSocketUrl } from './api';
 
 class SyncService {
   constructor() {
@@ -6,7 +6,9 @@ class SyncService {
     this.token = null;
     this.listeners = new Set();
     this.reconnectTimer = null;
+    this.heartbeatTimer = null;
     this.shouldReconnect = false;
+    this.lastEventId = 0;
   }
 
   subscribe(listener) {
@@ -15,6 +17,9 @@ class SyncService {
   }
 
   emit(event, payload) {
+    if (payload && typeof payload.event_id === 'number' && payload.event_id > this.lastEventId) {
+      this.lastEventId = payload.event_id;
+    }
     this.listeners.forEach((fn) => {
       try {
         fn(event, payload);
@@ -22,11 +27,37 @@ class SyncService {
     });
   }
 
+  async getEvents(sinceId = 0, limit = 50) {
+    const response = await api.get('/sync/events', { params: { since_id: sinceId, limit } });
+    return response.data;
+  }
+
+  async publishEvent(eventType, payload = {}) {
+    const response = await api.post('/sync/events', { event_type: eventType, payload });
+    return response.data;
+  }
+
+  async getDatabaseStatus() {
+    const response = await api.get('/sync/status');
+    return response.data;
+  }
+
   connect(token) {
     if (!token) return;
     this.token = token;
     this.shouldReconnect = true;
     this._openSocket();
+  }
+
+  _startHeartbeat() {
+    clearInterval(this.heartbeatTimer);
+    this.heartbeatTimer = setInterval(() => {
+      if (this.ws && this.ws.readyState === 1) {
+        try {
+          this.ws.send('ping');
+        } catch (_) {}
+      }
+    }, 30000);
   }
 
   _openSocket() {
@@ -42,7 +73,12 @@ class SyncService {
       const ws = new WebSocket(getWebSocketUrl(this.token));
       this.ws = ws;
 
+      ws.onopen = () => {
+        this._startHeartbeat();
+      };
+
       ws.onmessage = (e) => {
+        if (e.data === 'pong') return;
         try {
           const msg = JSON.parse(e.data);
           if (msg && msg.event) {
@@ -53,6 +89,7 @@ class SyncService {
 
       ws.onclose = (e) => {
         this.ws = null;
+        clearInterval(this.heartbeatTimer);
         if (e?.code === 4001) {
           this.shouldReconnect = false;
           this.emit('session_revoked', { reason: 'Session expired or revoked' });
@@ -72,6 +109,7 @@ class SyncService {
     this.shouldReconnect = false;
     this.token = null;
     clearTimeout(this.reconnectTimer);
+    clearInterval(this.heartbeatTimer);
     if (this.ws) {
       try {
         this.ws.close();
@@ -83,4 +121,3 @@ class SyncService {
 
 export const syncService = new SyncService();
 export default syncService;
-

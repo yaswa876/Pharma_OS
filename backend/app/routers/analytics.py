@@ -12,6 +12,7 @@ from app.models.saved_item import SavedItem
 from app.models.report import Report
 from app.models.search_history import SearchHistory
 from app.models.conversation import AIConversation
+from app.models.molecule_analysis import MoleculeAnalysis
 from app.models.user import User
 from app.core.security import get_current_user
 from app.schemas.analytics import (
@@ -75,6 +76,9 @@ def get_research_activity(
         if row[0]:
             buckets[row[0].strftime("%b %d")] += 1
     for row in db.query(AIConversation.created_at).filter(AIConversation.user_id == current_user.id).all():
+        if row[0]:
+            buckets[row[0].strftime("%b %d")] += 1
+    for row in db.query(MoleculeAnalysis.created_at).filter(MoleculeAnalysis.user_id == current_user.id).all():
         if row[0]:
             buckets[row[0].strftime("%b %d")] += 1
 

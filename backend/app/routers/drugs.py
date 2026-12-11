@@ -9,8 +9,9 @@ from app.models.clinical_trial import ClinicalTrial
 from app.models.regulatory import RegulatoryRecord
 from app.models.user import User
 from app.schemas.drug import DrugResponse, DrugCreate, DrugUpdate, DrugListResponse
-from app.core.security import get_current_user
+from app.core.security import get_current_user, get_optional_current_user
 from app.integrations.openfda import openfda_client
+from app.services.sync_manager import sync_manager
 
 router = APIRouter(prefix="/drugs", tags=["Drug Intelligence"])
 
@@ -36,6 +37,8 @@ def list_drugs(
 async def search_drugs(
     q: str = Query(..., min_length=1),
     limit: int = Query(20, ge=1, le=50),
+    live: bool = Query(False, description="Force live OpenFDA fetch and persist to database"),
+    current_user: Optional[User] = Depends(get_optional_current_user),
     db: Session = Depends(get_db)
 ):
     search_term = f"%{q.strip()}%"
@@ -49,32 +52,49 @@ async def search_drugs(
         )
     ).limit(limit).all()
 
-    # If few results found locally, query OpenFDA for live label
-    if len(results) == 0 and len(q) > 2:
-        fda_data = await openfda_client.search_drug_label(q)
+    # Query OpenFDA for live label when local DB has no match or live=true is requested
+    if (len(results) == 0 or live) and len(q.strip()) > 2:
+        fda_data = await openfda_client.search_drug_label(q.strip())
         if fda_data and fda_data.get("brand_name"):
-            # Create a cached drug record
-            new_drug = Drug(
-                name=fda_data.get("brand_name", q.title()),
-                generic_name=fda_data.get("generic_name", q.lower()),
-                brand_name=fda_data.get("brand_name"),
-                drug_class="Pharmaceutical Compound",
-                mechanism=fda_data.get("mechanism_of_action", "Inhibition of biological target enzyme."),
-                indication=fda_data.get("indications_and_usage", f"Indicated for conditions diagnosed in clinical practice."),
-                approval_status="Approved",
-                dosage=fda_data.get("dosage_and_administration", "Refer to package insert for full dosing schedule."),
-                side_effects=fda_data.get("adverse_reactions", "Refer to clinical trial safety summary."),
-                drug_interactions=fda_data.get("drug_interactions", "Consult comprehensive drug interaction compendium."),
-                contraindications=fda_data.get("contraindications", "Hypersensitivity to active ingredient."),
-                source="OpenFDA Official Label API"
-            )
-            try:
-                db.add(new_drug)
+            brand_name = fda_data.get("brand_name", q.strip().title())
+            existing = db.query(Drug).filter(Drug.name.ilike(brand_name)).first()
+            if existing:
+                if fda_data.get("indications_and_usage"):
+                    existing.indication = fda_data["indications_and_usage"]
+                if fda_data.get("adverse_reactions"):
+                    existing.side_effects = fda_data["adverse_reactions"]
+                if fda_data.get("dosage_and_administration"):
+                    existing.dosage = fda_data["dosage_and_administration"]
                 db.commit()
-                db.refresh(new_drug)
-                results = [new_drug]
-            except Exception:
-                db.rollback()
+                db.refresh(existing)
+                if existing not in results:
+                    results.insert(0, existing)
+                if current_user:
+                    sync_manager.notify_user_sync(current_user.id, "drug_synced_live", {"drug_id": existing.id, "name": existing.name})
+            else:
+                new_drug = Drug(
+                    name=brand_name,
+                    generic_name=fda_data.get("generic_name", q.strip().lower()),
+                    brand_name=fda_data.get("brand_name"),
+                    drug_class="Pharmaceutical Compound",
+                    mechanism=fda_data.get("mechanism_of_action", "Inhibition of biological target enzyme."),
+                    indication=fda_data.get("indications_and_usage", "Indicated for conditions diagnosed in clinical practice."),
+                    approval_status="Approved",
+                    dosage=fda_data.get("dosage_and_administration", "Refer to package insert for full dosing schedule."),
+                    side_effects=fda_data.get("adverse_reactions", "Refer to clinical trial safety summary."),
+                    drug_interactions=fda_data.get("drug_interactions", "Consult comprehensive drug interaction compendium."),
+                    contraindications=fda_data.get("contraindications", "Hypersensitivity to active ingredient."),
+                    source="OpenFDA Official Label API"
+                )
+                try:
+                    db.add(new_drug)
+                    db.commit()
+                    db.refresh(new_drug)
+                    results = [new_drug] + [r for r in results if r.id != new_drug.id]
+                    if current_user:
+                        sync_manager.notify_user_sync(current_user.id, "drug_synced_live", {"drug_id": new_drug.id, "name": new_drug.name})
+                except Exception:
+                    db.rollback()
 
     return results
 
@@ -138,6 +158,7 @@ def create_drug(
     db.add(drug)
     db.commit()
     db.refresh(drug)
+    sync_manager.notify_user_sync(current_user.id, "drug_created", {"drug_id": drug.id, "name": drug.name})
     return drug
 
 @router.put("/{drug_id}", response_model=DrugResponse)

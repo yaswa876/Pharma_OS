@@ -180,5 +180,18 @@ def get_current_user(auth: Tuple[User, UserSession] = Depends(get_current_auth))
     return auth[0]
 
 
+def get_optional_current_user(
+    token: Optional[str] = Depends(oauth2_scheme),
+    db: Session = Depends(get_db),
+) -> Optional[User]:
+    """Return authenticated user if a valid Bearer token is provided, else None."""
+    if not token:
+        return None
+    validated = validate_active_session(token, db)
+    if not validated:
+        return None
+    return validated[0]
+
+
 def new_jti() -> str:
     return uuid.uuid4().hex

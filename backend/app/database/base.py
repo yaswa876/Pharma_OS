@@ -11,6 +11,8 @@ from app.models.conversation import AIConversation, AIMessage
 from app.models.stratification import PatientCohort
 from app.models.session import UserSession
 from app.models.search_history import SearchHistory
+from app.models.realtime_event import RealtimeEvent
+from app.models.molecule_analysis import MoleculeAnalysis
 
 __all__ = [
     "Base",
@@ -26,4 +28,6 @@ __all__ = [
     "PatientCohort",
     "UserSession",
     "SearchHistory",
+    "RealtimeEvent",
+    "MoleculeAnalysis",
 ]

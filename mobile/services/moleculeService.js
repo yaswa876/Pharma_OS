@@ -11,6 +11,11 @@ export const moleculeService = {
     return response.data;
   },
 
+  getHistory: async (limit = 30) => {
+    const response = await api.get('/molecule/history', { params: { limit } });
+    return response.data;
+  },
+
   getDrugMolecule: async (drugId) => {
     const response = await api.get(`/molecule/${drugId}`);
     return response.data;

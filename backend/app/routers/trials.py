@@ -9,8 +9,9 @@ from app.models.drug import Drug
 from app.models.saved_item import SavedItem
 from app.models.user import User
 from app.schemas.trial import TrialResponse, TrialCreate, TrialListResponse
-from app.core.security import get_current_user
+from app.core.security import get_current_user, get_optional_current_user
 from app.integrations.clinicaltrials import clinical_trials_client
+from app.services.sync_manager import sync_manager
 
 router = APIRouter(prefix="/trials", tags=["Clinical Trials"])
 
@@ -39,6 +40,8 @@ async def search_trials(
     phase: Optional[str] = None,
     status: Optional[str] = None,
     limit: int = Query(20, ge=1, le=50),
+    live: bool = Query(False, description="Force live ClinicalTrials.gov v2 fetch and persist to database"),
+    current_user: Optional[User] = Depends(get_optional_current_user),
     db: Session = Depends(get_db)
 ):
     query = db.query(ClinicalTrial)
@@ -61,10 +64,10 @@ async def search_trials(
         query = query.filter(ClinicalTrial.status.ilike(f"%{status.strip()}%"))
 
     local_results = query.limit(limit).all()
-    if local_results:
+    if local_results and not live:
         return local_results
 
-    # If no local results, fetch live from ClinicalTrials.gov API v2
+    # Fetch live from ClinicalTrials.gov API v2 and persist into clinical_trials table
     live_trials = await clinical_trials_client.search_studies(
         query=q,
         condition=condition,
@@ -74,6 +77,7 @@ async def search_trials(
     )
 
     saved_items = []
+    newly_inserted = 0
     for item in live_trials:
         existing = db.query(ClinicalTrial).filter(ClinicalTrial.nct_id == item["nct_id"]).first()
         if not existing:
@@ -83,10 +87,18 @@ async def search_trials(
                 db.commit()
                 db.refresh(new_trial)
                 saved_items.append(new_trial)
+                newly_inserted += 1
             except Exception:
                 db.rollback()
         else:
             saved_items.append(existing)
+
+    if current_user and newly_inserted > 0:
+        sync_manager.notify_user_sync(
+            current_user.id,
+            "trials_synced_live",
+            {"inserted_count": newly_inserted, "query": q or condition or ""},
+        )
 
     return saved_items or local_results
 
@@ -155,4 +167,9 @@ def save_trial(
     )
     db.add(saved)
     db.commit()
+    sync_manager.notify_user_sync(
+        current_user.id,
+        "saved_items_updated",
+        {"action": "saved", "item_type": "trial", "item_id": trial.nct_id},
+    )
     return {"status": "success", "message": f"Trial {trial.nct_id} saved successfully.", "saved": True}
