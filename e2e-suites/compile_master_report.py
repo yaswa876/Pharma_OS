@@ -21,12 +21,12 @@ from openpyxl.utils import get_column_letter
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 SUITES: List[Tuple[str, str, Path]] = [
-    ("Selenium — Website Tests", "Selenium Web (300+)", REPO_ROOT / "selenium-tests" / "reports" / "selenium-test-report.xlsx"),
-    ("Appium — Android Tests", "Appium Android (300+)", REPO_ROOT / "appium-tests" / "reports" / "appium-test-report.xlsx"),
-    ("Unit Tests — API", "Unit Tests API (300)", REPO_ROOT / "e2e-suites" / "reports" / "unit-test-report.xlsx"),
-    ("Validation Tests", "Validation Tests (300)", REPO_ROOT / "e2e-suites" / "reports" / "validation-test-report.xlsx"),
-    ("Deployment Status", "Deployment Status (300)", REPO_ROOT / "e2e-suites" / "reports" / "deployment-test-report.xlsx"),
-    ("Load Testing — Performance", "Load Performance (300)", REPO_ROOT / "e2e-suites" / "reports" / "load-test-report.xlsx"),
+    ("Selenium — Website Tests", "Selenium Web (400)", REPO_ROOT / "selenium-tests" / "reports" / "selenium-test-report.xlsx"),
+    ("Appium — Android Tests", "Appium Android (400)", REPO_ROOT / "appium-tests" / "reports" / "appium-test-report.xlsx"),
+    ("Unit Tests — API", "Unit Tests API (400)", REPO_ROOT / "e2e-suites" / "reports" / "unit-test-report.xlsx"),
+    ("Validation Tests", "Validation Tests (400)", REPO_ROOT / "e2e-suites" / "reports" / "validation-test-report.xlsx"),
+    ("Deployment Status", "Deployment Status (400)", REPO_ROOT / "e2e-suites" / "reports" / "deployment-test-report.xlsx"),
+    ("Load Testing — Performance", "Load Performance (400)", REPO_ROOT / "e2e-suites" / "reports" / "load-test-report.xlsx"),
 ]
 
 

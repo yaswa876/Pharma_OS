@@ -28,12 +28,16 @@ BENCH_ENDPOINTS = [
     ("GET", "/health", "Health Check"),
     ("GET", "/", "Root Metadata"),
     ("GET", "/api/drugs?limit=20", "List Drugs"),
+    ("GET", "/api/drugs?page=1&limit=10", "Paginated Drugs"),
     ("GET", "/api/drugs/search?q=Pembrolizumab", "Search Drugs"),
     ("GET", "/api/trials?limit=20", "List Clinical Trials"),
+    ("GET", "/api/trials?phase=Phase+3", "Filter Phase 3 Trials"),
     ("GET", "/api/trials/search?phase=Phase+3", "Search Phase 3 Trials"),
     ("GET", "/api/biomarkers", "List Biomarkers"),
+    ("GET", "/api/biomarkers?evidence_level=Level+1A", "Filter Level 1A Biomarkers"),
     ("GET", "/api/biomarkers/search?q=BRCA1", "Search Biomarkers"),
     ("GET", "/api/regulatory?limit=20", "List Regulatory Records"),
+    ("GET", "/api/regulatory?agency=FDA", "Filter FDA Regulatory"),
     ("GET", "/api/regulatory/timeline/Pembrolizumab", "Regulatory Timeline"),
     ("POST", "/api/molecule/analyze", "Molecule SMILES Analysis"),
     ("POST", "/api/molecule/structure", "Molecule 2D SVG Structure"),
@@ -154,8 +158,8 @@ def main() -> None:
     out = REPO_ROOT / "e2e-suites" / "reports" / "load-test-report.xlsx"
     write_suite_excel(
         out_path=out,
-        suite_title="PharmaOS Load Testing — Performance (300 Test Cases)",
-        detail_sheet_name="Load Performance (300)",
+        suite_title="PharmaOS Load Testing — Performance (400 Test Cases)",
+        detail_sheet_name="Load Performance (400)",
         cases=cases,
         extra_summary_rows=[
             ("Benchmark Total Requests", bench["total_requests"], "", "", ""),
