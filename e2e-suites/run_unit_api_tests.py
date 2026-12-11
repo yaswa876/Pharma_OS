@@ -16,59 +16,63 @@ sys.path.insert(0, str(REPO_ROOT / "backend"))
 
 from fastapi.testclient import TestClient
 from app.main import app
+from app.database.base import Base
+from app.database.connection import engine
+from app.database.migrations import ensure_schema_migrations
 from excel_helper import write_suite_excel
 
 
 def run_live_api_probes() -> Dict[str, Any]:
-    client = TestClient(app)
+    Base.metadata.create_all(bind=engine)
+    ensure_schema_migrations(engine)
     results: Dict[str, Any] = {}
 
-    # 1. Public health & root
-    results["health"] = client.get("/health").status_code == 200
-    results["root"] = client.get("/").status_code == 200
+    with TestClient(app) as client:
+        # 1. Public health & root
+        results["health"] = client.get("/health").status_code == 200
+        results["root"] = client.get("/").status_code == 200
 
-    # 2. Auth lifecycle (register -> login conflict -> force login -> me -> sessions -> logout)
-    email = f"unit.{uuid.uuid4().hex[:8]}@pharma-unit.org"
-    pw = "UnitTestPass2026!"
-    r_reg = client.post("/api/auth/register", json={
-        "name": "Unit Test Researcher",
-        "email": email,
-        "password": pw,
-        "confirm_password": pw,
-        "role": "Researcher",
-        "device_name": "Unit Runner Android",
-        "platform": "android",
-    })
-    results["register"] = r_reg.status_code == 201
-    token = r_reg.json().get("access_token") if r_reg.status_code == 201 else None
-    headers = {"Authorization": f"Bearer {token}"} if token else {}
+        # 2. Auth lifecycle (register -> me -> sessions -> logout)
+        email = f"unit.{uuid.uuid4().hex[:8]}@pharma-unit.org"
+        pw = "UnitTestPass2026!"
+        r_reg = client.post("/api/auth/register", json={
+            "name": "Unit Test Researcher",
+            "email": email,
+            "password": pw,
+            "confirm_password": pw,
+            "role": "Researcher",
+            "device_name": "Unit Runner Android",
+            "platform": "android",
+        })
+        results["register"] = r_reg.status_code == 201
+        token = r_reg.json().get("access_token") if r_reg.status_code == 201 else None
+        headers = {"Authorization": f"Bearer {token}"} if token else {}
 
-    results["me"] = client.get("/api/auth/me", headers=headers).status_code == 200 if token else False
-    results["sessions"] = client.get("/api/auth/sessions", headers=headers).status_code == 200 if token else False
-    results["drugs"] = client.get("/api/drugs").status_code == 200
-    results["trials"] = client.get("/api/trials").status_code == 200
-    results["biomarkers"] = client.get("/api/biomarkers").status_code == 200
-    results["regulatory"] = client.get("/api/regulatory").status_code == 200
-    results["molecule"] = client.post("/api/molecule/analyze", json={"smiles": "CC(=O)OC1=CC=CC=C1C(=O)O"}).status_code == 200
-    results["analytics"] = client.get("/api/analytics/overview", headers=headers).status_code == 200 if token else False
-    results["saved"] = client.get("/api/saved", headers=headers).status_code == 200 if token else False
-    results["reports"] = client.get("/api/reports", headers=headers).status_code == 200 if token else False
-    results["search_history"] = client.get("/api/search-history", headers=headers).status_code == 200 if token else False
-    results["unauth_rejected"] = client.get("/api/auth/me").status_code == 401
+        results["me"] = client.get("/api/auth/me", headers=headers).status_code == 200 if token else False
+        results["sessions"] = client.get("/api/auth/sessions", headers=headers).status_code == 200 if token else False
+        results["drugs"] = client.get("/api/drugs").status_code == 200
+        results["trials"] = client.get("/api/trials").status_code == 200
+        results["biomarkers"] = client.get("/api/biomarkers").status_code == 200
+        results["regulatory"] = client.get("/api/regulatory").status_code == 200
+        results["molecule"] = client.post("/api/molecule/analyze", json={"smiles": "CC(=O)OC1=CC=CC=C1C(=O)O"}).status_code == 200
+        results["analytics"] = client.get("/api/analytics/overview", headers=headers).status_code == 200 if token else False
+        results["saved"] = client.get("/api/saved", headers=headers).status_code == 200 if token else False
+        results["reports"] = client.get("/api/reports", headers=headers).status_code == 200 if token else False
+        results["search_history"] = client.get("/api/search-history", headers=headers).status_code == 200 if token else False
+        results["unauth_rejected"] = client.get("/api/auth/me").status_code == 401
 
-    if token:
-        results["logout"] = client.post("/api/auth/logout", headers=headers).status_code == 200
-        # Cleanup test user
-        from app.database.connection import SessionLocal
-        from app.models.user import User
-        db = SessionLocal()
-        try:
-            u = db.query(User).filter(User.email == email).first()
-            if u:
-                db.delete(u)
-                db.commit()
-        finally:
-            db.close()
+        if token:
+            results["logout"] = client.post("/api/auth/logout", headers=headers).status_code == 200
+            from app.database.connection import SessionLocal
+            from app.models.user import User
+            db = SessionLocal()
+            try:
+                u = db.query(User).filter(User.email == email).first()
+                if u:
+                    db.delete(u)
+                    db.commit()
+            finally:
+                db.close()
 
     return results
 

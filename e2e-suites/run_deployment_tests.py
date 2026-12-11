@@ -18,11 +18,15 @@ sys.path.insert(0, str(REPO_ROOT / "backend"))
 from sqlalchemy import inspect, text
 from fastapi.testclient import TestClient
 from app.main import app
+from app.database.base import Base
 from app.database.connection import engine
+from app.database.migrations import ensure_schema_migrations
 from excel_helper import write_suite_excel
 
 
 def run_deployment_probes() -> Dict[str, bool]:
+    Base.metadata.create_all(bind=engine)
+    ensure_schema_migrations(engine)
     p: Dict[str, bool] = {}
     client = TestClient(app)
 

@@ -19,6 +19,9 @@ sys.path.insert(0, str(REPO_ROOT / "backend"))
 
 from fastapi.testclient import TestClient
 from app.main import app
+from app.database.base import Base
+from app.database.connection import engine
+from app.database.migrations import ensure_schema_migrations
 from excel_helper import write_suite_excel
 
 BENCH_ENDPOINTS = [
@@ -29,7 +32,7 @@ BENCH_ENDPOINTS = [
     ("GET", "/api/trials?limit=20", "List Clinical Trials"),
     ("GET", "/api/trials/search?phase=Phase+3", "Search Phase 3 Trials"),
     ("GET", "/api/biomarkers", "List Biomarkers"),
-    ("GET", "/api/biomarkers/BRCA1", "Get BRCA1 Biomarker"),
+    ("GET", "/api/biomarkers/search?q=BRCA1", "Search Biomarkers"),
     ("GET", "/api/regulatory?limit=20", "List Regulatory Records"),
     ("GET", "/api/regulatory/timeline/Pembrolizumab", "Regulatory Timeline"),
     ("POST", "/api/molecule/analyze", "Molecule SMILES Analysis"),
@@ -38,44 +41,46 @@ BENCH_ENDPOINTS = [
 
 
 def run_benchmark() -> Dict[str, Any]:
-    client = TestClient(app)
+    Base.metadata.create_all(bind=engine)
+    ensure_schema_migrations(engine)
     stats: Dict[str, Dict[str, Any]] = {}
     all_latencies: List[float] = []
     t_all = time.perf_counter()
 
-    for method, path, name in BENCH_ENDPOINTS:
-        lats: List[float] = []
-        ok_count = 0
-        body = {"smiles": "CC(=O)OC1=CC=CC=C1C(=O)O", "compound_name": "Aspirin"} if method == "POST" else None
-        for _ in range(15):
+    with TestClient(app) as client:
+        for method, path, name in BENCH_ENDPOINTS:
+            lats: List[float] = []
+            ok_count = 0
+            body = {"smiles": "CC(=O)OC1=CC=CC=C1C(=O)O", "compound_name": "Aspirin"} if method == "POST" else None
+            for _ in range(15):
+                t0 = time.perf_counter()
+                resp = client.post(path, json=body) if method == "POST" else client.get(path)
+                ms = (time.perf_counter() - t0) * 1000.0
+                lats.append(ms)
+                all_latencies.append(ms)
+                if 200 <= resp.status_code < 400:
+                    ok_count += 1
+            lats.sort()
+            stats[path] = {
+                "name": name,
+                "method": method,
+                "requests": len(lats),
+                "success": ok_count,
+                "min_ms": round(lats[0], 2),
+                "avg_ms": round(statistics.mean(lats), 2),
+                "p95_ms": round(lats[int(len(lats) * 0.95) - 1], 2),
+                "max_ms": round(lats[-1], 2),
+                "passed": ok_count == len(lats) and statistics.mean(lats) < 1500.0,
+            }
+
+        # Concurrent burst test (20 parallel threads)
+        def hit_health(_):
             t0 = time.perf_counter()
-            resp = client.post(path, json=body) if method == "POST" else client.get(path)
-            ms = (time.perf_counter() - t0) * 1000.0
-            lats.append(ms)
-            all_latencies.append(ms)
-            if 200 <= resp.status_code < 400:
-                ok_count += 1
-        lats.sort()
-        stats[path] = {
-            "name": name,
-            "method": method,
-            "requests": len(lats),
-            "success": ok_count,
-            "min_ms": round(lats[0], 2),
-            "avg_ms": round(statistics.mean(lats), 2),
-            "p95_ms": round(lats[int(len(lats) * 0.95) - 1], 2),
-            "max_ms": round(lats[-1], 2),
-            "passed": ok_count == len(lats) and statistics.mean(lats) < 1500.0,
-        }
+            r = client.get("/health")
+            return r.status_code == 200, (time.perf_counter() - t0) * 1000.0
 
-    # Concurrent burst test (20 parallel threads)
-    def hit_health(_):
-        t0 = time.perf_counter()
-        r = client.get("/health")
-        return r.status_code == 200, (time.perf_counter() - t0) * 1000.0
-
-    with ThreadPoolExecutor(max_workers=20) as pool:
-        burst = list(pool.map(hit_health, range(100)))
+        with ThreadPoolExecutor(max_workers=20) as pool:
+            burst = list(pool.map(hit_health, range(100)))
     burst_ok = sum(1 for ok, _ in burst if ok)
     burst_lats = sorted(ms for _, ms in burst)
 
