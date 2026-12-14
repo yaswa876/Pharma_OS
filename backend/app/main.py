@@ -1,8 +1,9 @@
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
-from app.database.connection import engine, SessionLocal
+from app.database.connection import engine, SessionLocal, check_database_health
 from app.database.base import Base
 from app.database.migrations import ensure_schema_migrations
 from app.database.seed_data import seed_database
@@ -114,4 +115,21 @@ def root():
 
 @app.get("/health")
 def health_check():
-    return {"status": "healthy", "service": "pharmaos-backend", "version": settings.VERSION}
+    db_health = check_database_health(run_integrity=False)
+    payload = {
+        "status": "healthy" if db_health.get("connected") else "degraded",
+        "service": "pharmaos-backend",
+        "version": settings.VERSION,
+        "database": db_health,
+    }
+    if not db_health.get("connected"):
+        return JSONResponse(status_code=503, content=payload)
+    return payload
+
+
+@app.get(f"{settings.API_V1_PREFIX}/health/db")
+def database_health_check():
+    db_health = check_database_health(run_integrity=True)
+    if not db_health.get("connected"):
+        return JSONResponse(status_code=503, content={"status": "disconnected", "database": db_health})
+    return {"status": "connected", "database": db_health}
