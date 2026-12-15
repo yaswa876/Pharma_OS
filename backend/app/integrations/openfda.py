@@ -37,6 +37,41 @@ class OpenFDAClient:
             pass
         return None
 
+    async def search_drugs_by_indication(self, condition: str, limit: int = 3) -> List[Dict[str, Any]]:
+        """Search FDA drug labels by clinical indication (e.g., 'rheumatoid', 'hypertension', 'asthma')."""
+        clean = condition.strip().replace('"', "")
+        if not clean:
+            return []
+        url = f"{self.base_url}/label.json"
+        params = {"search": f'indications_and_usage:"{clean}"', "limit": limit}
+        try:
+            async with httpx.AsyncClient(timeout=self.timeout) as client:
+                response = await client.get(url, params=params)
+                if response.status_code == 200:
+                    data = response.json()
+                    hits: List[Dict[str, Any]] = []
+                    seen = set()
+                    for record in data.get("results", []):
+                        openfda_info = record.get("openfda", {})
+                        brand = openfda_info.get("brand_name", [""])[0] if openfda_info.get("brand_name") else ""
+                        generic = openfda_info.get("generic_name", [""])[0] if openfda_info.get("generic_name") else ""
+                        label_name = brand or generic
+                        if not label_name or label_name.lower() in seen:
+                            continue
+                        seen.add(label_name.lower())
+                        hits.append({
+                            "brand_name": brand or generic,
+                            "generic_name": generic,
+                            "manufacturer_name": openfda_info.get("manufacturer_name", [""])[0] if openfda_info.get("manufacturer_name") else "",
+                            "indications_and_usage": record.get("indications_and_usage", [""])[0] if record.get("indications_and_usage") else "",
+                            "adverse_reactions": record.get("adverse_reactions", [""])[0] if record.get("adverse_reactions") else "",
+                            "source": "FDA Official Drug Label API",
+                        })
+                    return hits
+        except Exception:
+            pass
+        return []
+
     async def get_adverse_events_count(self, drug_name: str) -> int:
         """Fetch adverse events count reported in OpenFDA FAERS database."""
         url = f"{self.base_url}/event.json?search=patient.drug.openfda.brand_name:{drug_name}&count=receivedate"
